@@ -1,0 +1,125 @@
+name: Temporary TODO README sync
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-readme:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - name: Apply main-to-dev TODO updates
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          readme = pathlib.Path("README.md")
+          text = readme.read_text(encoding="utf-8")
+
+          removals = [
+              ("luffy/deepscaler/utils.py", 45),
+              ("luffy/deepscaler/utils.py", 46),
+              ("luffy/deepscaler/utils.py", 47),
+              ("luffy/deepscaler/utils.py", 48),
+              ("luffy/deepscaler/utils.py", 49),
+              ("luffy/verl/verl/protocol.py", 114),
+              ("luffy/verl/verl/protocol.py", 115),
+              ("luffy/verl/verl/protocol.py", 116),
+              ("luffy/verl/verl/protocol.py", 131),
+              ("luffy/verl/verl/protocol.py", 132),
+              ("luffy/verl/verl/protocol.py", 134),
+          ]
+
+          updates = [
+              ("luffy/deepscaler/utils.py", 50, 45),
+              ("luffy/deepscaler/utils.py", 51, 46),
+              ("luffy/deepscaler/utils.py", 52, 47),
+              ("luffy/deepscaler/utils.py", 88, 107),
+              ("luffy/deepscaler/utils.py", 89, 108),
+              ("luffy/deepscaler/utils.py", 90, 109),
+              ("luffy/deepscaler/utils.py", 91, 110),
+              ("luffy/deepscaler/utils.py", 92, 111),
+              ("luffy/deepscaler/utils.py", 93, 112),
+              ("luffy/deepscaler/utils.py", 94, 113),
+              ("luffy/deepscaler/utils.py", 95, 114),
+              ("luffy/verl/verl/protocol.py", 117, 114),
+              ("luffy/verl/verl/protocol.py", 118, 115),
+              ("luffy/verl/verl/protocol.py", 133, 136),
+              ("luffy/verl/verl/protocol.py", 135, 137),
+              ("luffy/verl/verl/protocol.py", 156, 169),
+              ("luffy/verl/verl/protocol.py", 252, 265),
+              ("luffy/verl/verl/protocol.py", 338, 351),
+          ]
+
+          for file_path, old_line in removals:
+              pattern = re.compile(
+                  r"^- \[ \] \*\*" + re.escape(file_path) + r":" + str(old_line) + r"\*\* - .*$\n?",
+                  re.MULTILINE,
+              )
+              text, count = pattern.subn("", text, count=1)
+              if count != 1:
+                  print(f"missing removal: {file_path}:{old_line}")
+                  sys.exit(1)
+
+          for file_path, old_line, new_line in updates:
+              pattern = re.compile(
+                  r"^(- \[ \] \*\*" + re.escape(file_path) + r":)" + str(old_line) + r"(\*\* - .*)$",
+                  re.MULTILINE,
+              )
+              text, count = pattern.subn(
+                  lambda match: match.group(1) + str(new_line) + match.group(2),
+                  text,
+                  count=1,
+              )
+              if count != 1:
+                  print(f"missing update: {file_path}:{old_line} -> {new_line}")
+                  sys.exit(1)
+
+          title = "### 📝 Complete TODO List"
+          if title not in text:
+              print("TODO title missing")
+              sys.exit(1)
+
+          start = text.index(title)
+          end = text.index("\n## ", start + len(title))
+          section = text[start:end]
+          bullets = []
+          for line in section.splitlines():
+              match = re.match(r"^- \[ \] \*\*(.+):(\d+)\*\* - ", line)
+              if match:
+                  bullets.append((match.group(1), int(match.group(2))))
+          if bullets != sorted(bullets):
+              print("TODO bullets are not sorted by path and line")
+              for index, bullet in enumerate(bullets):
+                  if index and bullet < bullets[index - 1]:
+                      print("unsorted at", index, bullets[index - 1], bullet)
+              sys.exit(1)
+          if len(bullets) != 240:
+              print(f"expected 240 TODO bullets after 11 removals, found {len(bullets)}")
+              sys.exit(1)
+
+          readme.write_text(text, encoding="utf-8")
+          print(f"README updated successfully with {len(bullets)} TODO bullets")
+          PY
+
+      - name: Commit and push README
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          if ! git diff --cached --quiet; then
+            git commit -m "docs: sync README TODO list with dev implementation"
+            git push origin HEAD:dev
+          else
+            echo "README.md had no changes"
+          fi
