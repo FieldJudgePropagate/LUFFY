@@ -16,6 +16,12 @@ jobs:
           ref: dev
           fetch-depth: 0
 
+      - name: Restore README baseline from main
+        run: |
+          set -euo pipefail
+          git fetch origin main --depth=1
+          git show origin/main:README.md > README.md
+
       - name: Apply main-to-dev TODO updates
         run: |
           python3 - <<'PY'
@@ -61,6 +67,9 @@ jobs:
               ("luffy/verl/verl/protocol.py", 338, 351),
           ]
 
+          bullet_re = re.compile(r"^- \[ \] \*\*(.+):(\d+)\*\* - ", re.MULTILINE)
+          baseline_bullets = len(bullet_re.findall(text))
+
           for file_path, old_line in removals:
               pattern = re.compile(
                   r"^- \[ \] \*\*" + re.escape(file_path) + r":" + str(old_line) + r"\*\* - .*$\n?",
@@ -86,8 +95,8 @@ jobs:
                   sys.exit(1)
 
           title = "### 📝 Complete TODO List"
-          if title not in text:
-              print("TODO title missing")
+          if text.count(title) != 1:
+              print("TODO title must appear exactly once")
               sys.exit(1)
 
           start = text.index(title)
@@ -95,27 +104,37 @@ jobs:
           section = text[start:end]
           bullets = []
           for line in section.splitlines():
-              match = re.match(r"^- \[ \] \*\*(.+):(\d+)\*\* - ", line)
+              match = bullet_re.match(line)
               if match:
                   bullets.append((match.group(1), int(match.group(2))))
+
+          if len(bullets) != baseline_bullets - len(removals):
+              print(f"expected {baseline_bullets - len(removals)} bullets after removals, found {len(bullets)}")
+              sys.exit(1)
+          if len(updates) != 18:
+              print("update list must contain 18 line updates")
+              sys.exit(1)
           if bullets != sorted(bullets):
               print("TODO bullets are not sorted by path and line")
               for index, bullet in enumerate(bullets):
                   if index and bullet < bullets[index - 1]:
                       print("unsorted at", index, bullets[index - 1], bullet)
               sys.exit(1)
-          if len(bullets) != 240:
-              print(f"expected 240 TODO bullets after 11 removals, found {len(bullets)}")
+          if len(bullets) != len(set(bullets)):
+              print("duplicate TODO path/line bullets found")
               sys.exit(1)
 
           readme.write_text(text, encoding="utf-8")
-          print(f"README updated successfully with {len(bullets)} TODO bullets")
+          print(f"README updated successfully: {baseline_bullets} baseline bullets, {len(removals)} removals, {len(updates)} line updates, {len(bullets)} final bullets")
           PY
 
-      - name: Commit and push README
+      - name: Commit README and remove temporary workflow
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git push origin --delete todo-sync-temp || true
+          git rm -q .github/workflows/todo-sync.yml
           git add README.md
           if ! git diff --cached --quiet; then
             git commit -m "docs: sync README TODO list with dev implementation"
